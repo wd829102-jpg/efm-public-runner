@@ -1,0 +1,69 @@
+name: EFM Firestore to Supabase Private Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_id:
+        description: "Unique snapshot ID, e.g. efm-2026-12-30-a"
+        required: true
+        type: string
+      confirm_staging:
+        description: "Type STAGE_FIRESTORE_DATA to authorize this one-time staging export"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: efm-firestore-supabase-staging-export
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: ${{ inputs.confirm_staging == 'STAGE_FIRESTORE_DATA' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out private EFM source (read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: wd829102-jpg/efm-match-scheduler
+          ref: main
+          token: ${{ secrets.EFM_REPO_TOKEN }}
+          path: efm-source
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install migration runtime dependencies
+        working-directory: efm-source
+        run: npm install --no-save --ignore-scripts firebase-admin@^13.0.0 pg@^8.0.0
+
+      - name: Verify required secrets
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CONFIRM_STAGING: ${{ inputs.confirm_staging }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || { echo "Missing FIREBASE_SERVICE_ACCOUNT secret."; exit 1; }
+          test -n "$SUPABASE_DB_URL" || { echo "Missing SUPABASE_DB_URL secret."; exit 1; }
+          test "$CONFIRM_STAGING" = "STAGE_FIRESTORE_DATA" || { echo "Confirmation text did not match."; exit 1; }
+
+      - name: Build a fresh sanitized Firestore inventory
+        working-directory: efm-source
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node supabaseMigration/firestoreInventory.js
+
+      - name: Export Firestore documents into private Supabase staging
+        working-directory: efm-source
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          EFM_MIGRATION_BATCH_ID: ${{ inputs.batch_id }}
+          EFM_FIRESTORE_INVENTORY: firestore-inventory.json
+        run: node supabaseMigration/firestoreStageExporter.js
