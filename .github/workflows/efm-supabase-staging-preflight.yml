@@ -1,0 +1,77 @@
+name: EFM Supabase Staging Connection Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install PostgreSQL client
+        run: npm install --no-save --ignore-scripts pg@^8.0.0
+
+      - name: Verify private staging database connection and schema
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$SUPABASE_DB_URL" || { echo "Missing SUPABASE_DB_URL secret."; exit 1; }
+          node <<'NODE'
+          const { Pool } = require("pg");
+          (async () => {
+            const pool = new Pool({
+              connectionString: process.env.SUPABASE_DB_URL,
+              ssl: { rejectUnauthorized: true },
+              max: 1,
+              connectionTimeoutMillis: 20000
+            });
+            try {
+              const client = await pool.connect();
+              try {
+                const tables = await client.query(
+                  "select table_name from information_schema.tables where table_schema='efm_private' and table_type='BASE TABLE' order by table_name"
+                );
+                const expected = [
+                  "firestore_document_staging",
+                  "migration_batches",
+                  "migration_collection_manifest",
+                  "migration_validation_results"
+                ];
+                const found = tables.rows.map(row => row.table_name);
+                const missing = expected.filter(name => !found.includes(name));
+                const key = await client.query(
+                  "select a.attname as column_name, x.ordinality as position " +
+                  "from pg_constraint c " +
+                  "join unnest(c.conkey) with ordinality as x(attnum, ordinality) on true " +
+                  "join pg_attribute a on a.attrelid=c.conrelid and a.attnum=x.attnum " +
+                  "where c.conrelid='efm_private.firestore_document_staging'::regclass and c.contype='p' " +
+                  "order by x.ordinality"
+                );
+                const primaryKey = key.rows.map(row => row.column_name);
+                console.log("Database connection: successful");
+                console.log("Private staging tables found:", found.length);
+                console.log("Primary key columns:", primaryKey.join(", "));
+                if (missing.length) throw new Error("Missing staging tables: " + missing.join(", "));
+                if (primaryKey.join(",") !== "batch_id,source_path") {
+                  throw new Error("Staging primary key is not the expected (batch_id, source_path). Apply SQL 002 and retry.");
+                }
+                console.log("PREFLIGHT PASSED — no data was read from or written to Firestore or Supabase tables.");
+              } finally {
+                client.release();
+              }
+            } finally {
+              await pool.end();
+            }
+          })().catch(error => {
+            console.error("PREFLIGHT FAILED:", error.message);
+            process.exit(1);
+          });
+          NODE
