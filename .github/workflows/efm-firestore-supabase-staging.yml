@@ -64,6 +64,7 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
           EFM_MIGRATION_BATCH_ID: ${{ inputs.batch_id }}
           EFM_FIRESTORE_INVENTORY: firestore-inventory.json
         run: node supabaseMigration/firestoreStageExporter.js
