@@ -1,0 +1,56 @@
+name: EFM Backend Validation (Public Runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Private EFM source branch or commit to validate"
+        required: true
+        default: "fix/reduce-idle-firestore-writes"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out private EFM source
+        uses: actions/checkout@v4
+        with:
+          repository: wd829102-jpg/efm-match-scheduler
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.EFM_REPO_TOKEN }}
+          path: efm-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        working-directory: efm-source
+        run: npm install
+
+      - name: Apply non-breaking dependency security fixes
+        working-directory: efm-source
+        run: npm audit fix || true
+
+      - name: Audit production dependencies
+        working-directory: efm-source
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Audit test tooling for high or critical vulnerabilities
+        working-directory: efm-source
+        run: npm audit --audit-level=high
+
+      - name: Run EFM validation suite
+        working-directory: efm-source
+        run: npm run check
+
+      - name: Test Firestore security rules in emulator
+        working-directory: efm-source
+        run: npx firebase-tools emulators:exec --project demo-efm-security --only firestore "FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node testFirestoreSecurity.js"
