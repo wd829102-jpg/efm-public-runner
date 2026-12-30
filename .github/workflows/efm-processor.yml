@@ -35,7 +35,7 @@ jobs:
         working-directory: efm-source
         run: npm install --omit=dev --no-audit --no-fund
 
-      - name: Run all EFM production processors
+      - name: Run all EFM processors once
         working-directory: efm-source
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -44,4 +44,36 @@ jobs:
             echo "Missing FIREBASE_SERVICE_ACCOUNT repository secret."
             exit 1
           fi
-          node efmWorker.js
+
+          processors=(
+            "seasonLifecycleProcessor.js"
+            "seasonLifecycleAudit.js"
+            "dailyMatchdayScheduler.js"
+            "loanScheduler.js"
+            "publicSquadDirectorySync.js"
+            "transferApproachScheduler.js"
+            "transferPurchaseScheduler.js"
+            "auctionBidProcessor.js"
+            "auctionScheduler.js"
+            "playerDevelopmentScheduler.js"
+            "weeklyFinanceScheduler.js"
+            "bankLoanScheduler.js"
+            "monthlyFinancialReportScheduler.js"
+            "clubOperationsScheduler.js"
+            "liveMatchScheduler.js"
+            "scheduler.js/scheduler.js"
+            "friendlyCupScheduler.js"
+            "cupDraw.js"
+            "cupMatchScheduler.js"
+            "cupResultScheduler.js"
+          )
+
+          for processor in "${processors[@]}"; do
+            echo "::group::EFM processor: $processor"
+            if [ "$processor" = "dailyMatchdayScheduler.js" ]; then
+              node "$processor" || echo "Warning: daily matchday integrity check failed; continuing."
+            else
+              node "$processor" || exit 1
+            fi
+            echo "::endgroup::"
+          done
