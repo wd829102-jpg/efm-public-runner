@@ -3,7 +3,7 @@ name: EFM Private Match Processor
 on:
   schedule:
     # Run every five minutes, offset from the busy top-of-hour window.
-    - cron: "2-57/5 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
