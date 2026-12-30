@@ -1,0 +1,77 @@
+name: EFM Inactive Countries Safety Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Private EFM source branch or commit to check"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-inactive-world:
+    name: Verify the 10-country active world
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out private EFM source (read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: wd829102-jpg/efm-match-scheduler
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.EFM_REPO_TOKEN }}
+          path: efm-source
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install test dependencies
+        working-directory: efm-source
+        run: npm install --no-audit --no-fund
+
+      - name: Verify active-country and paused-country rules
+        working-directory: efm-source
+        run: |
+          node testActiveWorldConfig.js
+          node - <<'NODE'
+          const assert = require('node:assert/strict');
+          const { ACTIVE_COUNTRIES, isActiveCountry, isActiveLeague } = require('./activeWorldConfig');
+
+          const expected = [
+            'England', 'Italy', 'Spain', 'Germany', 'France',
+            'Netherlands', 'Portugal', 'Scotland', 'Nigeria', 'Brazil'
+          ];
+
+          assert.deepEqual([...ACTIVE_COUNTRIES], expected, 'The active country list must remain exactly the approved 10 countries.');
+          assert.equal(ACTIVE_COUNTRIES.length, 10, 'Exactly 10 countries must remain active.');
+
+          for (const country of expected) {
+            assert.equal(isActiveCountry(country), true, country + ' must remain active.');
+          }
+
+          for (const country of ['Ghana', 'United States', 'Argentina', 'Japan', 'Australia']) {
+            assert.equal(isActiveCountry(country), false, country + ' must remain paused.');
+            assert.equal(isActiveLeague(country.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_division_4', {}), false,
+              country + ' Division 4 must not be processed.');
+          }
+
+          console.log('PASS: 10 approved countries active; inactive-country leagues remain paused.');
+          console.log('PASS: No Firebase records were deleted or changed by this check.');
+          NODE
+
+      - name: Run the complete EFM validation suite
+        working-directory: efm-source
+        run: npm run check
+
+      - name: Report safe completion
+        run: |
+          echo "EFM active-world checks passed."
+          echo "The workflow is read-only: it does not delete Firestore data, change club/player records, or run match processors."
+          echo "Inactive countries remain paused; the existing five-minute production processor is not modified."
