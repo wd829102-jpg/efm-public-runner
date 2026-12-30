@@ -39,3 +39,11 @@ jobs:
             exit 1
           fi
           node supabaseMigration/firestoreInventory.js
+
+      - name: Upload sanitized inventory artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: efm-firestore-inventory
+          path: efm-source/firestore-inventory.json
+          if-no-files-found: error
+          retention-days: 7
