@@ -19,17 +19,25 @@ jobs:
       - name: Install PostgreSQL client
         run: npm install --no-save --ignore-scripts pg@^8.0.0
 
+      - name: Download Supabase root CA certificate
+        run: curl --fail --silent --show-error --location https://supabase.com/prod-ca-2021.crt --output supabase-root-ca.crt
+
       - name: Verify private staging database connection and schema
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_CA_CERT_PATH: supabase-root-ca.crt
         run: |
           test -n "$SUPABASE_DB_URL" || { echo "Missing SUPABASE_DB_URL secret."; exit 1; }
           node <<'NODE'
+          const fs = require("node:fs");
           const { Pool } = require("pg");
           (async () => {
             const pool = new Pool({
               connectionString: process.env.SUPABASE_DB_URL,
-              ssl: { rejectUnauthorized: true },
+              ssl: {
+                ca: fs.readFileSync(process.env.SUPABASE_CA_CERT_PATH, "utf8"),
+                rejectUnauthorized: true
+              },
               max: 1,
               connectionTimeoutMillis: 20000
             });
