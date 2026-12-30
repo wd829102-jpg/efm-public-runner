@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: wd829102-jpg/efm-match-scheduler
-          ref: main
+          ref: feature/pause-inactive-countries-soft-hide
           token: ${{ secrets.EFM_REPO_TOKEN }}
           path: efm-source
           persist-credentials: false
