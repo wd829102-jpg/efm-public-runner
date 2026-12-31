@@ -47,6 +47,7 @@ jobs:
           fi
 
           processors=(
+            "managerRegistrationScheduler.js"
             "seasonLifecycleProcessor.js"
             "seasonLifecycleAudit.js"
             "dailyMatchdayScheduler.js"
