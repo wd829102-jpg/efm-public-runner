@@ -7,8 +7,15 @@ on:
         description: "Unique snapshot ID, e.g. efm-2026-12-30-a"
         required: true
         type: string
+      inventory_mode:
+        description: "Use a fresh Firestore inventory only for a new batch; resume an existing batch from its saved Supabase manifest"
+        required: true
+        type: choice
+        options:
+          - new_inventory
+          - resume_existing
       confirm_staging:
-        description: "Type STAGE_FIRESTORE_DATA to authorize this one-time staging export"
+        description: "Type STAGE_FIRESTORE_DATA to authorize this staging export"
         required: true
         type: string
 
@@ -54,6 +61,7 @@ jobs:
           test "$CONFIRM_STAGING" = "STAGE_FIRESTORE_DATA" || { echo "Confirmation text did not match."; exit 1; }
 
       - name: Build a fresh sanitized Firestore inventory
+        if: ${{ inputs.inventory_mode == 'new_inventory' }}
         working-directory: efm-source
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -67,4 +75,5 @@ jobs:
           SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
           EFM_MIGRATION_BATCH_ID: ${{ inputs.batch_id }}
           EFM_FIRESTORE_INVENTORY: firestore-inventory.json
+          EFM_RESUME_EXISTING_BATCH: ${{ inputs.inventory_mode == 'resume_existing' && 'true' || 'false' }}
         run: node supabaseMigration/firestoreStageExporter.js
