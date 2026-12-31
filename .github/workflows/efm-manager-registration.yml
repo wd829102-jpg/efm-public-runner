@@ -1,0 +1,45 @@
+name: EFM Manager Registration Only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: efm-manager-registration
+  cancel-in-progress: false
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out private EFM source
+        uses: actions/checkout@v4
+        with:
+          repository: wd829102-jpg/efm-match-scheduler
+          ref: main
+          token: ${{ secrets.EFM_REPO_TOKEN }}
+          path: efm-source
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install production dependencies
+        working-directory: efm-source
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Process pending manager registrations only
+        working-directory: efm-source
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "Missing FIREBASE_SERVICE_ACCOUNT repository secret."
+            exit 1
+          fi
+          node managerRegistrationScheduler.js
