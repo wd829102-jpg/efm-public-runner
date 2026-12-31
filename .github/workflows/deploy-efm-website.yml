@@ -1,0 +1,57 @@
+name: Deploy EFM Website (Public Runner)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Private EFM source branch or commit to deploy"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: efm-firebase-hosting-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out private EFM source
+        uses: actions/checkout@v4
+        with:
+          repository: wd829102-jpg/efm-match-scheduler
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.EFM_REPO_TOKEN }}
+          path: efm-source
+          persist-credentials: false
+
+      - name: Prepare website files
+        working-directory: efm-source
+        run: |
+          set -euo pipefail
+          test -s index.html
+          test -s firebase.js
+          test -s footballWorld.js
+          test -s firebase.json
+          mkdir -p public
+          cp index.html firebase.js footballWorld.js public/
+          test -s public/index.html
+
+      - name: Authenticate with Firebase
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy website to existing Firebase Hosting project
+        working-directory: efm-source
+        run: npx --yes firebase-tools@latest deploy --only hosting --project elite-football-manager-ea3c4
