@@ -1,0 +1,70 @@
+name: EFM Supabase Match Pipeline
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: efm-supabase-match-pipeline
+  cancel-in-progress: false
+
+jobs:
+  process:
+    # Keep production processing OFF until the end-to-end pipeline is verified
+    # and the repository variable is deliberately set to true.
+    if: vars.EFM_SUPABASE_MATCH_PROCESSOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out private EFM source
+        uses: actions/checkout@v4
+        with:
+          repository: wd829102-jpg/efm-match-scheduler
+          ref: main
+          token: ${{ secrets.EFM_REPO_TOKEN }}
+          path: efm-source
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install production dependencies
+        working-directory: efm-source
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Validate required secrets
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || { echo "Missing FIREBASE_SERVICE_ACCOUNT"; exit 1; }
+          test -n "$SUPABASE_DB_URL" || { echo "Missing SUPABASE_DB_URL"; exit 1; }
+
+      - name: Ingest due fixtures into Supabase
+        working-directory: efm-source
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+        run: node supabaseMatchIngestor.js
+
+      - name: Calculate queued matches in Supabase
+        working-directory: efm-source
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+        run: node supabaseMatchWorker.js
+
+      - name: Publish official results back to Firebase
+        working-directory: efm-source
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+        run: node supabaseMatchPublisher.js
