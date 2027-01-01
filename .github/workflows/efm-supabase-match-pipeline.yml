@@ -14,9 +14,6 @@ concurrency:
 
 jobs:
   process:
-    # Keep production processing OFF until the end-to-end pipeline is verified
-    # and the repository variable is deliberately set to true.
-    if: vars.EFM_SUPABASE_MATCH_PROCESSOR_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
